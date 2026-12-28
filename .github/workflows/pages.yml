@@ -1,85 +1,36 @@
-# Puts the game on GitHub Pages, only for tags v* and by hand (ARCHITECTURE §9, D8). A tag also becomes a GitHub release
-# with the server for all systems. Only the last two jobs may write, and they run no code of ours or of a dependency.
+# Puts the page about the move at the old address, by hand or with every change of it.
 name: Pages
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# One at a time, never cancelled halfway
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # No npm cache: a released build must not contain what another run left there
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      # The same goes for its cache
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: server/go.mod
-          cache: false
-      - run: npm ci --ignore-scripts
-      # The whole check: a tag must not ship what CI would reject
-      - run: npm run check
-      - run: npm run test:server
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: dist
-      - run: npm run server -- --all
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: server
-          path: tmp/server/release
-          if-no-files-found: error
-          retention-days: 7
-
   deploy:
-    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     permissions:
+      contents: read
       pages: write
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: server
-          path: server
-      # Running it again replaces the files and nothing else
-      - run: |
-          mv server/NOTES.md .
-          gh release view "$TAG" || gh release create "$TAG" --verify-tag --title "Herotactics ${TAG#v}" --notes-file NOTES.md
-          gh release upload "$TAG" server/* --clobber
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
